@@ -135,7 +135,7 @@ async function downloadFile(endpoint, accessToken, fallbackFilename) {
   link.click();
   link.remove();
 
-  window.URL.revokeObjectURL(fileUrl);
+  window.setTimeout(() => window.URL.revokeObjectURL(fileUrl), 1000);
 }
 
 // ================================
@@ -149,11 +149,41 @@ export const getGovernancePolicies = (token) =>
   apiRequest("/api/governance/policies", token);
 
 // ================================
-// COMPLIANCE APIs
+// COMPLIANCE RULE APIs
 // ================================
 
 export const getComplianceRules = (token) =>
   apiRequest("/api/compliance/rules", token);
+
+export const createComplianceRule = (token, payload) =>
+  apiRequest("/api/compliance/rules", token, "POST", payload);
+
+export const updateComplianceRule = (token, ruleId, payload) =>
+  apiRequest(
+    `/api/compliance/rules/${ruleId}`,
+    token,
+    "PATCH",
+    payload
+  );
+
+export const deleteComplianceRule = (token, ruleId) =>
+  apiRequest(
+    `/api/compliance/rules/${ruleId}`,
+    token,
+    "DELETE"
+  );
+
+// ================================
+// COMPLIANCE EVALUATION APIs
+// ================================
+
+export const evaluateCompliance = (token, inputText) =>
+  apiRequest(
+    "/api/compliance/evaluate",
+    token,
+    "POST",
+    { input_text: inputText }
+  );
 
 export const getComplianceReport = (token) =>
   apiRequest("/api/compliance/report", token);
@@ -183,11 +213,9 @@ export const downloadComplianceEvaluationsCSV = (token) =>
 // GOVERNANCE POLICY CRUD
 // ================================
 
-// CREATE POLICY
 export const createGovernancePolicy = (token, payload) =>
   apiRequest("/api/governance/policies", token, "POST", payload);
 
-// UPDATE POLICY
 export const updateGovernancePolicy = (token, policyId, payload) =>
   apiRequest(
     `/api/governance/policies/${policyId}`,
@@ -196,7 +224,6 @@ export const updateGovernancePolicy = (token, policyId, payload) =>
     payload
   );
 
-// DELETE POLICY
 export const deleteGovernancePolicy = (token, policyId) =>
   apiRequest(
     `/api/governance/policies/${policyId}`,
@@ -204,7 +231,6 @@ export const deleteGovernancePolicy = (token, policyId) =>
     "DELETE"
   );
 
-// ACTIVATE / DEACTIVATE POLICY
 export const updateGovernancePolicyStatus = (token, policyId, isActive) =>
   apiRequest(
     `/api/governance/policies/${policyId}/status`,

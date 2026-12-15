@@ -14,6 +14,10 @@ import {
   updateGovernancePolicy,
   deleteGovernancePolicy,
   updateGovernancePolicyStatus,
+  createComplianceRule,
+  updateComplianceRule,
+  deleteComplianceRule,
+  evaluateCompliance,
   downloadComplianceReportPDF,
   downloadComplianceEvaluationsCSV,
 } from "../Services/governanceService";
@@ -39,6 +43,26 @@ function GovernanceDashboard() {
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [policyActionId, setPolicyActionId] = useState(null);
   const [formError, setFormError] = useState("");
+
+  const [showRuleForm, setShowRuleForm] = useState(false);
+  const [editingRule, setEditingRule] = useState(null);
+  const [savingRule, setSavingRule] = useState(false);
+  const [ruleActionId, setRuleActionId] = useState(null);
+  const [ruleFormError, setRuleFormError] = useState("");
+
+  const [ruleForm, setRuleForm] = useState({
+    rule_name: "",
+    description: "",
+    category: "",
+    severity: "MEDIUM",
+    conditions: "{}",
+  });
+
+  const [evaluationInput, setEvaluationInput] = useState("");
+  const [evaluating, setEvaluating] = useState(false);
+  const [evaluationError, setEvaluationError] = useState("");
+  const [evaluationResult, setEvaluationResult] = useState(null);
+
   const [exporting, setExporting] = useState("");
 
   const [policyForm, setPolicyForm] = useState({
@@ -153,7 +177,7 @@ function GovernanceDashboard() {
     setShowPolicyForm(true);
   };
 
-  // HANDLE FORM INPUT
+  // HANDLE POLICY INPUT
   const handlePolicyInput = (e) => {
     const { name, value } = e.target;
 
@@ -262,6 +286,189 @@ function GovernanceDashboard() {
     }
   };
 
+  // OPEN ADD RULE FORM
+  const handleAddRule = () => {
+    setEditingRule(null);
+
+    setRuleForm({
+      rule_name: "",
+      description: "",
+      category: "",
+      severity: "MEDIUM",
+      conditions: "{}",
+    });
+
+    setRuleFormError("");
+    setShowRuleForm(true);
+  };
+
+  // OPEN EDIT RULE FORM
+  const handleEditRule = (rule) => {
+    setEditingRule(rule);
+
+    setRuleForm({
+      rule_name: rule.rule_name || "",
+      description: rule.description || "",
+      category: rule.category || "",
+      severity: rule.severity || "MEDIUM",
+      conditions: JSON.stringify(rule.conditions || {}, null, 2),
+    });
+
+    setRuleFormError("");
+    setShowRuleForm(true);
+  };
+
+  // HANDLE RULE INPUT
+  const handleRuleInput = (e) => {
+    const { name, value } = e.target;
+
+    setRuleForm((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+  };
+
+  // CREATE / UPDATE RULE
+  const handleRuleSubmit = async (e) => {
+    e.preventDefault();
+
+    setRuleFormError("");
+
+    if (ruleForm.rule_name.trim().length < 3) {
+      setRuleFormError("Rule name must contain at least 3 characters.");
+      return;
+    }
+
+    if (ruleForm.category.trim().length < 2) {
+      setRuleFormError("Category must contain at least 2 characters.");
+      return;
+    }
+
+    let parsedConditions;
+
+    try {
+      parsedConditions = JSON.parse(ruleForm.conditions || "{}");
+
+      if (
+        !parsedConditions ||
+        typeof parsedConditions !== "object" ||
+        Array.isArray(parsedConditions)
+      ) {
+        setRuleFormError("Conditions must be a valid JSON object.");
+        return;
+      }
+    } catch {
+      setRuleFormError("Invalid JSON in conditions.");
+      return;
+    }
+
+    const payload = {
+      rule_name: ruleForm.rule_name.trim(),
+      description: ruleForm.description.trim(),
+      category: ruleForm.category.trim(),
+      severity: ruleForm.severity,
+      conditions: parsedConditions,
+    };
+
+    try {
+      setSavingRule(true);
+
+      if (editingRule) {
+        await updateComplianceRule(
+          accessToken,
+          editingRule.id,
+          payload
+        );
+      } else {
+        await createComplianceRule(accessToken, payload);
+      }
+
+      setShowRuleForm(false);
+      setEditingRule(null);
+
+      await loadGovernanceData();
+    } catch (err) {
+      console.error("Rule save error:", err);
+      setRuleFormError(err.message || "Unable to save compliance rule.");
+    } finally {
+      setSavingRule(false);
+    }
+  };
+
+  // DELETE RULE
+  const handleDeleteRule = async (rule) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${rule.rule_name}"?`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setRuleActionId(rule.id);
+
+      await deleteComplianceRule(accessToken, rule.id);
+
+      await loadGovernanceData();
+    } catch (err) {
+      alert(err.message || "Unable to delete compliance rule.");
+    } finally {
+      setRuleActionId(null);
+    }
+  };
+
+  // ACTIVATE / DEACTIVATE RULE
+  const handleToggleRuleStatus = async (rule) => {
+    try {
+      setRuleActionId(rule.id);
+
+      await updateComplianceRule(
+        accessToken,
+        rule.id,
+        { is_active: !rule.is_active }
+      );
+
+      await loadGovernanceData();
+    } catch (err) {
+      alert(err.message || "Unable to update rule status.");
+    } finally {
+      setRuleActionId(null);
+    }
+  };
+
+  // RUN AI COMPLIANCE EVALUATION
+  const handleEvaluateCompliance = async (e) => {
+    e.preventDefault();
+
+    setEvaluationError("");
+    setEvaluationResult(null);
+
+    if (!evaluationInput.trim()) {
+      setEvaluationError("Please enter text to evaluate.");
+      return;
+    }
+
+    try {
+      setEvaluating(true);
+
+      const response = await evaluateCompliance(
+        accessToken,
+        evaluationInput.trim()
+      );
+
+      setEvaluationResult(response);
+      setEvaluationInput("");
+
+      await loadGovernanceData();
+    } catch (err) {
+      console.error("Compliance evaluation error:", err);
+      setEvaluationError(
+        err.message || "Compliance evaluation failed."
+      );
+    } finally {
+      setEvaluating(false);
+    }
+  };
+
   // FORMAT AUDIT ACTION
   const formatAuditAction = (action) => {
     const normalizedAction = String(action || "UNKNOWN");
@@ -315,6 +522,16 @@ function GovernanceDashboard() {
     return JSON.stringify(metadata, null, 2);
   };
 
+  // FORMAT COMPLIANCE STATUS
+  const formatDisplayValue = (value) => {
+    if (!value) return "Not available";
+
+    return String(value)
+      .replace(/_/g, " ")
+      .toLowerCase()
+      .replace(/\b\w/g, (char) => char.toUpperCase());
+  };
+
   const policyStats = dashboard?.policies || {};
   const ruleStats = dashboard?.compliance_rules || {};
   const evaluationStats = dashboard?.evaluations || {};
@@ -352,7 +569,6 @@ function GovernanceDashboard() {
 
   return (
     <main className="gov-page">
-
       {/* PAGE HEADER */}
       <section className="gov-hero">
         <div>
@@ -419,11 +635,10 @@ function GovernanceDashboard() {
 
       {/* STATISTICS */}
       <section className="gov-stats-grid">
-
         <article className="gov-stat-card gov-blue">
           <div className="gov-stat-top">
             <span>{t("governance.totalPolicies")}</span>
-            <div className="gov-stat-icon">¤</div>
+            <div className="gov-stat-icon">P</div>
           </div>
 
           <h2>{policyStats.total ?? 0}</h2>
@@ -438,7 +653,7 @@ function GovernanceDashboard() {
         <article className="gov-stat-card gov-purple">
           <div className="gov-stat-top">
             <span>{t("governance.complianceRules")}</span>
-            <div className="gov-stat-icon">◇</div>
+            <div className="gov-stat-icon">R</div>
           </div>
 
           <h2>{ruleStats.total ?? 0}</h2>
@@ -453,7 +668,7 @@ function GovernanceDashboard() {
         <article className="gov-stat-card gov-orange">
           <div className="gov-stat-top">
             <span>{t("governance.totalEvaluations")}</span>
-            <div className="gov-stat-icon">◎</div>
+            <div className="gov-stat-icon">E</div>
           </div>
 
           <h2>
@@ -486,7 +701,6 @@ function GovernanceDashboard() {
             <span>{t("governance.completedEvaluations")}</span>
           </div>
         </article>
-
       </section>
 
       {/* POLICIES */}
@@ -513,15 +727,7 @@ function GovernanceDashboard() {
             <button
               type="button"
               onClick={handleAddPolicy}
-              style={{
-                padding: "10px 16px",
-                border: "none",
-                borderRadius: "8px",
-                background: "#2563eb",
-                color: "#ffffff",
-                fontWeight: "600",
-                cursor: "pointer"
-              }}
+              style={primaryButtonStyle}
             >
               + {t("governance.addPolicy")}
             </button>
@@ -550,7 +756,7 @@ function GovernanceDashboard() {
                   <tr key={policy.id}>
                     <td>
                       <div className="gov-primary-cell">
-                        <span className="gov-row-icon">¤</span>
+                        <span className="gov-row-icon">P</span>
                         <strong>
                           {policy.policy_name || t("governance.untitledPolicy")}
                         </strong>
@@ -589,11 +795,7 @@ function GovernanceDashboard() {
                     </td>
 
                     <td>
-                      <div style={{
-                        display: "flex",
-                        gap: "6px",
-                        flexWrap: "wrap"
-                      }}>
+                      <div style={actionGroupStyle}>
                         <button
                           type="button"
                           disabled={policyActionId === policy.id}
@@ -640,9 +842,19 @@ function GovernanceDashboard() {
             <p>{t("governance.rulesDescription")}</p>
           </div>
 
-          <span className="gov-count">
-            {rules.length} {t("governance.rulesCount")}
-          </span>
+          <div style={actionGroupStyle}>
+            <span className="gov-count">
+              {rules.length} {t("governance.rulesCount")}
+            </span>
+
+            <button
+              type="button"
+              onClick={handleAddRule}
+              style={primaryButtonStyle}
+            >
+              + Add Rule
+            </button>
+          </div>
         </div>
 
         {rules.length === 0 ? (
@@ -658,6 +870,7 @@ function GovernanceDashboard() {
                   <th>{t("governance.category")}</th>
                   <th>{t("governance.severity")}</th>
                   <th>{t("governance.status")}</th>
+                  <th>{t("governance.actions")}</th>
                 </tr>
               </thead>
 
@@ -666,9 +879,12 @@ function GovernanceDashboard() {
                   <tr key={rule.id}>
                     <td>
                       <div className="gov-primary-cell">
-                        <span className="gov-row-icon">◇</span>
+                        <span className="gov-row-icon">R</span>
                         <strong>{rule.rule_name}</strong>
                       </div>
+                      {rule.description && (
+                        <small>{rule.description}</small>
+                      )}
                     </td>
 
                     <td>
@@ -697,6 +913,34 @@ function GovernanceDashboard() {
                           : t("governance.inactive")}
                       </span>
                     </td>
+
+                    <td>
+                      <div style={actionGroupStyle}>
+                        <button
+                          type="button"
+                          disabled={ruleActionId === rule.id}
+                          onClick={() => handleEditRule(rule)}
+                        >
+                          {t("common.edit")}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={ruleActionId === rule.id}
+                          onClick={() => handleToggleRuleStatus(rule)}
+                        >
+                          {rule.is_active ? "Deactivate" : "Activate"}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={ruleActionId === rule.id}
+                          onClick={() => handleDeleteRule(rule)}
+                        >
+                          {t("common.delete")}
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -705,7 +949,158 @@ function GovernanceDashboard() {
         )}
       </section>
 
-      {/* EVALUATIONS */}
+      {/* AI COMPLIANCE EVALUATION FORM */}
+      <section className="gov-panel">
+        <div className="gov-panel-heading">
+          <div>
+            <span className="gov-section-label">
+              {t("governance.aiComplianceActivity")}
+            </span>
+            <h2>Run Compliance Evaluation</h2>
+            <p>Submit text to evaluate it against your active compliance rules.</p>
+          </div>
+        </div>
+
+        <form onSubmit={handleEvaluateCompliance}>
+          <div style={{ marginBottom: "15px" }}>
+            <label htmlFor="evaluation-input">
+              Text to Evaluate *
+            </label>
+
+            <textarea
+              id="evaluation-input"
+              value={evaluationInput}
+              onChange={(e) => setEvaluationInput(e.target.value)}
+              placeholder="Enter text that you want to check for compliance..."
+              rows={5}
+              maxLength={10000}
+              required
+              style={textareaStyle}
+            />
+
+            <small>{evaluationInput.length}/10000 characters</small>
+          </div>
+
+          {evaluationError && (
+            <p style={errorMessageStyle}>
+              {evaluationError}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={evaluating || !evaluationInput.trim()}
+            style={{
+              ...primaryButtonStyle,
+              opacity: evaluating ? 0.7 : 1,
+            }}
+          >
+            {evaluating ? "Evaluating..." : "Evaluate Compliance"}
+          </button>
+        </form>
+
+        {/* FORMATTED EVALUATION RESULT */}
+        {evaluationResult && (
+          <div style={resultBoxStyle}>
+            <h3>Evaluation Completed</h3>
+
+            <p>
+              <strong>Status: </strong>
+              <span style={{ fontWeight: "700" }}>
+                {formatDisplayValue(
+                  evaluationResult.result?.compliance_status ||
+                  evaluationResult.result?.status ||
+                  evaluationResult.status
+                )}
+              </span>
+            </p>
+
+            <p>
+              <strong>Risk Level: </strong>
+              <span style={{ fontWeight: "700" }}>
+                {formatDisplayValue(
+                  evaluationResult.result?.risk_level
+                )}
+              </span>
+            </p>
+
+            {evaluationResult.message && (
+              <p>{evaluationResult.message}</p>
+            )}
+
+            {Array.isArray(evaluationResult.result?.findings) && (
+              <div style={{ marginTop: "15px" }}>
+                <strong>Findings</strong>
+
+                {evaluationResult.result.findings.length === 0 ? (
+                  <p>No violations found.</p>
+                ) : (
+                  <ul style={{ paddingLeft: "22px" }}>
+                    {evaluationResult.result.findings.map(
+                      (finding, index) => (
+                        <li
+                          key={index}
+                          style={{ marginBottom: "12px" }}
+                        >
+                          <strong>
+                            {finding.rule_name || "Compliance Rule"}
+                          </strong>
+
+                          <p>
+                            Category:{" "}
+                            {formatDisplayValue(finding.category)}{" "}
+                            | Severity:{" "}
+                            {formatDisplayValue(finding.severity)}
+                          </p>
+
+                          {Array.isArray(finding.violations) && (
+                            <ul>
+                              {finding.violations.map(
+                                (violation, violationIndex) => (
+                                  <li key={violationIndex}>
+                                    {violation}
+                                  </li>
+                                )
+                              )}
+                            </ul>
+                          )}
+                        </li>
+                      )
+                    )}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {Array.isArray(
+              evaluationResult.result?.recommendations
+            ) && (
+              <div style={{ marginTop: "15px" }}>
+                <strong>Recommendations</strong>
+
+                {evaluationResult.result.recommendations.length === 0 ? (
+                  <p>No additional recommendations.</p>
+                ) : (
+                  <ul style={{ paddingLeft: "22px" }}>
+                    {evaluationResult.result.recommendations.map(
+                      (item, index) => (
+                        <li
+                          key={index}
+                          style={{ marginBottom: "6px" }}
+                        >
+                          {item}
+                        </li>
+                      )
+                    )}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* EVALUATION HISTORY */}
       <section className="gov-panel">
         <div className="gov-panel-heading">
           <div>
@@ -897,38 +1292,13 @@ function GovernanceDashboard() {
           onClick={() => {
             if (!savingPolicy) setShowPolicyForm(false);
           }}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0, 0, 0, 0.65)",
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-            zIndex: 1000,
-            padding: "20px",
-            overflowY: "auto"
-          }}
+          style={modalOverlayStyle}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "100%",
-              maxWidth: "550px",
-              background: "#ffffff",
-              color: "#111827",
-              borderRadius: "14px",
-              padding: "25px",
-              boxShadow: "0 20px 60px rgba(0,0,0,0.25)",
-              maxHeight: "90vh",
-              overflowY: "auto"
-            }}
+            style={modalContentStyle}
           >
-            <div style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: "20px"
-            }}>
+            <div style={modalHeaderStyle}>
               <h2 style={{ margin: 0 }}>
                 {editingPolicy
                   ? t("governance.editPolicy")
@@ -939,19 +1309,14 @@ function GovernanceDashboard() {
                 type="button"
                 disabled={savingPolicy}
                 onClick={() => setShowPolicyForm(false)}
-                style={{
-                  border: "none",
-                  background: "transparent",
-                  fontSize: "24px",
-                  cursor: "pointer"
-                }}
+                style={closeButtonStyle}
               >
                 ×
               </button>
             </div>
 
             <form onSubmit={handlePolicySubmit}>
-              <div style={{ marginBottom: "15px" }}>
+              <div style={formFieldStyle}>
                 <label>{t("governance.policyName")} *</label>
                 <input
                   type="text"
@@ -964,7 +1329,7 @@ function GovernanceDashboard() {
                 />
               </div>
 
-              <div style={{ marginBottom: "15px" }}>
+              <div style={formFieldStyle}>
                 <label>{t("governance.description")}</label>
                 <textarea
                   name="description"
@@ -976,7 +1341,7 @@ function GovernanceDashboard() {
                 />
               </div>
 
-              <div style={{ marginBottom: "15px" }}>
+              <div style={formFieldStyle}>
                 <label>{t("governance.policyType")} *</label>
                 <input
                   type="text"
@@ -989,7 +1354,7 @@ function GovernanceDashboard() {
                 />
               </div>
 
-              <div style={{ marginBottom: "15px" }}>
+              <div style={formFieldStyle}>
                 <label>{t("governance.rulesJSON")}</label>
                 <textarea
                   name="rules"
@@ -997,30 +1362,17 @@ function GovernanceDashboard() {
                   onChange={handlePolicyInput}
                   placeholder='{"key": "value"}'
                   rows="6"
-                  style={{
-                    ...policyInputStyle,
-                    fontFamily: "monospace"
-                  }}
+                  style={jsonInputStyle}
                 />
               </div>
 
               {formError && (
-                <p style={{
-                  color: "#dc2626",
-                  background: "#fee2e2",
-                  padding: "10px",
-                  borderRadius: "6px"
-                }}>
+                <p style={errorMessageStyle}>
                   {formError}
                 </p>
               )}
 
-              <div style={{
-                display: "flex",
-                justifyContent: "flex-end",
-                gap: "10px",
-                marginTop: "20px"
-              }}>
+              <div style={modalFooterStyle}>
                 <button
                   type="button"
                   disabled={savingPolicy}
@@ -1032,14 +1384,7 @@ function GovernanceDashboard() {
                 <button
                   type="submit"
                   disabled={savingPolicy}
-                  style={{
-                    padding: "10px 18px",
-                    background: "#2563eb",
-                    color: "#ffffff",
-                    border: "none",
-                    borderRadius: "7px",
-                    cursor: savingPolicy ? "not-allowed" : "pointer"
-                  }}
+                  style={primaryButtonStyle}
                 >
                   {savingPolicy
                     ? t("common.saving")
@@ -1053,9 +1398,162 @@ function GovernanceDashboard() {
         </div>
       )}
 
+      {/* ADD / EDIT RULE MODAL */}
+      {showRuleForm && (
+        <div
+          onClick={() => {
+            if (!savingRule) setShowRuleForm(false);
+          }}
+          style={modalOverlayStyle}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={modalContentStyle}
+          >
+            <div style={modalHeaderStyle}>
+              <h2 style={{ margin: 0 }}>
+                {editingRule ? "Edit Compliance Rule" : "Add Compliance Rule"}
+              </h2>
+
+              <button
+                type="button"
+                disabled={savingRule}
+                onClick={() => setShowRuleForm(false)}
+                style={closeButtonStyle}
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={handleRuleSubmit}>
+              <div style={formFieldStyle}>
+                <label>Rule Name *</label>
+                <input
+                  type="text"
+                  name="rule_name"
+                  value={ruleForm.rule_name}
+                  onChange={handleRuleInput}
+                  placeholder="Example: Sensitive Data Protection"
+                  minLength={3}
+                  maxLength={150}
+                  required
+                  style={policyInputStyle}
+                />
+              </div>
+
+              <div style={formFieldStyle}>
+                <label>Description</label>
+                <textarea
+                  name="description"
+                  value={ruleForm.description}
+                  onChange={handleRuleInput}
+                  placeholder="Describe what this rule checks..."
+                  maxLength={1000}
+                  rows={3}
+                  style={policyInputStyle}
+                />
+              </div>
+
+              <div style={formFieldStyle}>
+                <label>Category *</label>
+                <input
+                  type="text"
+                  name="category"
+                  value={ruleForm.category}
+                  onChange={handleRuleInput}
+                  placeholder="Example: DATA_PRIVACY"
+                  minLength={2}
+                  maxLength={100}
+                  required
+                  style={policyInputStyle}
+                />
+              </div>
+
+              <div style={formFieldStyle}>
+                <label>Severity *</label>
+                <select
+                  name="severity"
+                  value={ruleForm.severity}
+                  onChange={handleRuleInput}
+                  style={policyInputStyle}
+                >
+                  <option value="LOW">LOW</option>
+                  <option value="MEDIUM">MEDIUM</option>
+                  <option value="HIGH">HIGH</option>
+                  <option value="CRITICAL">CRITICAL</option>
+                </select>
+              </div>
+
+              <div style={formFieldStyle}>
+                <label>Conditions JSON *</label>
+                <textarea
+                  name="conditions"
+                  value={ruleForm.conditions}
+                  onChange={handleRuleInput}
+                  placeholder='{"max_text_length": 4000}'
+                  rows={7}
+                  style={jsonInputStyle}
+                />
+                <small>
+                  Enter conditions as a valid JSON object.
+                </small>
+              </div>
+
+              {ruleFormError && (
+                <p style={errorMessageStyle}>
+                  {ruleFormError}
+                </p>
+              )}
+
+              <div style={modalFooterStyle}>
+                <button
+                  type="button"
+                  disabled={savingRule}
+                  onClick={() => setShowRuleForm(false)}
+                >
+                  {t("common.cancel")}
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={savingRule}
+                  style={primaryButtonStyle}
+                >
+                  {savingRule
+                    ? "Saving..."
+                    : editingRule
+                      ? "Update Rule"
+                      : "Create Rule"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
+
+const primaryButtonStyle = {
+  padding: "10px 16px",
+  border: "none",
+  borderRadius: "8px",
+  background: "#2563eb",
+  color: "#ffffff",
+  fontWeight: "600",
+  cursor: "pointer",
+};
+
+const actionGroupStyle = {
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  flexWrap: "wrap",
+};
+
+const formFieldStyle = {
+  marginBottom: "15px",
+};
 
 const policyInputStyle = {
   display: "block",
@@ -1066,7 +1564,80 @@ const policyInputStyle = {
   border: "1px solid #d1d5db",
   borderRadius: "7px",
   fontSize: "14px",
-  outline: "none"
+  outline: "none",
+};
+
+const textareaStyle = {
+  ...policyInputStyle,
+  fontFamily: "inherit",
+  resize: "vertical",
+};
+
+const jsonInputStyle = {
+  ...policyInputStyle,
+  fontFamily: "monospace",
+  resize: "vertical",
+};
+
+const errorMessageStyle = {
+  color: "#dc2626",
+  background: "#fee2e2",
+  padding: "10px",
+  borderRadius: "6px",
+};
+
+const resultBoxStyle = {
+  marginTop: "20px",
+  padding: "16px",
+  border: "1px solid #86efac",
+  borderRadius: "10px",
+  background: "#f0fdf4",
+  color: "#14532d",
+};
+
+const modalOverlayStyle = {
+  position: "fixed",
+  inset: 0,
+  background: "rgba(0, 0, 0, 0.65)",
+  display: "flex",
+  justifyContent: "center",
+  alignItems: "center",
+  zIndex: 1000,
+  padding: "20px",
+  overflowY: "auto",
+};
+
+const modalContentStyle = {
+  width: "100%",
+  maxWidth: "550px",
+  background: "#ffffff",
+  color: "#111827",
+  borderRadius: "14px",
+  padding: "25px",
+  boxShadow: "0 20px 60px rgba(0,0,0,0.25)",
+  maxHeight: "90vh",
+  overflowY: "auto",
+};
+
+const modalHeaderStyle = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  marginBottom: "20px",
+};
+
+const closeButtonStyle = {
+  border: "none",
+  background: "transparent",
+  fontSize: "24px",
+  cursor: "pointer",
+};
+
+const modalFooterStyle = {
+  display: "flex",
+  justifyContent: "flex-end",
+  gap: "10px",
+  marginTop: "20px",
 };
 
 export default GovernanceDashboard;
