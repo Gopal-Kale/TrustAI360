@@ -14,6 +14,8 @@ import {
   updateGovernancePolicy,
   deleteGovernancePolicy,
   updateGovernancePolicyStatus,
+  downloadComplianceReportPDF,
+  downloadComplianceEvaluationsCSV,
 } from "../Services/governanceService";
 
 import "./GovernanceDashboard.css";
@@ -37,6 +39,7 @@ function GovernanceDashboard() {
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [policyActionId, setPolicyActionId] = useState(null);
   const [formError, setFormError] = useState("");
+  const [exporting, setExporting] = useState("");
 
   const [policyForm, setPolicyForm] = useState({
     policy_name: "",
@@ -93,6 +96,32 @@ function GovernanceDashboard() {
       active = false;
     };
   }, [loadGovernanceData]);
+
+  // DOWNLOAD COMPLIANCE PDF
+  const handleDownloadPDF = async () => {
+    try {
+      setExporting("pdf");
+      await downloadComplianceReportPDF(accessToken);
+    } catch (err) {
+      console.error("PDF download error:", err);
+      alert(err.message || "PDF download failed.");
+    } finally {
+      setExporting("");
+    }
+  };
+
+  // DOWNLOAD COMPLIANCE CSV
+  const handleDownloadCSV = async () => {
+    try {
+      setExporting("csv");
+      await downloadComplianceEvaluationsCSV(accessToken);
+    } catch (err) {
+      console.error("CSV download error:", err);
+      alert(err.message || "CSV download failed.");
+    } finally {
+      setExporting("");
+    }
+  };
 
   // OPEN ADD POLICY FORM
   const handleAddPolicy = () => {
@@ -336,13 +365,56 @@ function GovernanceDashboard() {
           <p>{t("governance.subtitle")}</p>
         </div>
 
-        <button
-          className="gov-refresh-btn"
-          onClick={loadGovernanceData}
-          type="button"
-        >
-          <span>↻</span> {t("governance.refresh")}
-        </button>
+        <div style={{
+          display: "flex",
+          gap: "10px",
+          flexWrap: "wrap",
+          alignItems: "center"
+        }}>
+          <button
+            type="button"
+            onClick={handleDownloadPDF}
+            disabled={exporting !== ""}
+            style={{
+              padding: "11px 16px",
+              border: "none",
+              borderRadius: "8px",
+              background: "#dc2626",
+              color: "#ffffff",
+              fontWeight: "600",
+              cursor: exporting ? "not-allowed" : "pointer",
+              opacity: exporting ? 0.7 : 1
+            }}
+          >
+            {exporting === "pdf" ? "Downloading..." : "Download PDF"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadCSV}
+            disabled={exporting !== ""}
+            style={{
+              padding: "11px 16px",
+              border: "none",
+              borderRadius: "8px",
+              background: "#15803d",
+              color: "#ffffff",
+              fontWeight: "600",
+              cursor: exporting ? "not-allowed" : "pointer",
+              opacity: exporting ? 0.7 : 1
+            }}
+          >
+            {exporting === "csv" ? "Downloading..." : "Download CSV"}
+          </button>
+
+          <button
+            className="gov-refresh-btn"
+            onClick={loadGovernanceData}
+            type="button"
+          >
+            <span>↻</span> {t("governance.refresh")}
+          </button>
+        </div>
       </section>
 
       {/* STATISTICS */}
@@ -351,7 +423,7 @@ function GovernanceDashboard() {
         <article className="gov-stat-card gov-blue">
           <div className="gov-stat-top">
             <span>{t("governance.totalPolicies")}</span>
-            <div className="gov-stat-icon">▤</div>
+            <div className="gov-stat-icon">¤</div>
           </div>
 
           <h2>{policyStats.total ?? 0}</h2>
@@ -478,7 +550,7 @@ function GovernanceDashboard() {
                   <tr key={policy.id}>
                     <td>
                       <div className="gov-primary-cell">
-                        <span className="gov-row-icon">▤</span>
+                        <span className="gov-row-icon">¤</span>
                         <strong>
                           {policy.policy_name || t("governance.untitledPolicy")}
                         </strong>

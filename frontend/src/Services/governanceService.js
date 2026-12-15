@@ -33,7 +33,6 @@ async function apiRequest(endpoint, accessToken, method = "GET", body = null) {
   }
 
   const responseText = await response.text();
-
   let data = null;
 
   if (responseText) {
@@ -74,6 +73,72 @@ async function apiRequest(endpoint, accessToken, method = "GET", body = null) {
 }
 
 // ================================
+// FILE DOWNLOAD HELPER
+// ================================
+
+async function downloadFile(endpoint, accessToken, fallbackFilename) {
+  if (!accessToken) {
+    throw new Error("Authentication token is missing. Please login again.");
+  }
+
+  let response;
+
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/pdf, text/csv, */*",
+      },
+    });
+  } catch (error) {
+    throw new Error(
+      "Unable to connect to the server. Please check your backend connection.",
+      { cause: error }
+    );
+  }
+
+  if (!response.ok) {
+    const responseText = await response.text();
+    let errorMessage = "File download failed.";
+
+    try {
+      const data = JSON.parse(responseText);
+      errorMessage =
+        data.detail || data.message || data.error || errorMessage;
+    } catch {
+      if (responseText.trim()) {
+        errorMessage = responseText;
+      }
+    }
+
+    throw new Error(errorMessage);
+  }
+
+  const blob = await response.blob();
+  const contentDisposition = response.headers.get("Content-Disposition");
+
+  const filenameMatch = contentDisposition?.match(
+    /filename\*?=(?:UTF-8''|")?([^";]+)/i
+  );
+
+  const filename = filenameMatch
+    ? decodeURIComponent(filenameMatch[1].replace(/"/g, "").trim())
+    : fallbackFilename;
+
+  const fileUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = fileUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  window.URL.revokeObjectURL(fileUrl);
+}
+
+// ================================
 // GOVERNANCE DASHBOARD APIs
 // ================================
 
@@ -95,6 +160,24 @@ export const getComplianceReport = (token) =>
 
 export const getComplianceEvaluations = (token) =>
   apiRequest("/api/compliance/evaluations", token);
+
+// ================================
+// COMPLIANCE PDF / CSV EXPORT
+// ================================
+
+export const downloadComplianceReportPDF = (token) =>
+  downloadFile(
+    "/api/compliance/report/export",
+    token,
+    "trustai360_compliance_report.pdf"
+  );
+
+export const downloadComplianceEvaluationsCSV = (token) =>
+  downloadFile(
+    "/api/compliance/evaluations/export",
+    token,
+    "compliance_evaluations.csv"
+  );
 
 // ================================
 // GOVERNANCE POLICY CRUD
